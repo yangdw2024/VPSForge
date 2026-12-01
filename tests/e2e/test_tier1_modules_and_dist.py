@@ -738,20 +738,32 @@ def test_t1_f8_first_run_full_site_check_mode_zero_errors(
         proxy_stack={"mode": "standalone", "protocol": "vless_ws"},
     )
     inv = _compile_with_shim(isolated_workspace, node)
-    # Run full site.yml --check including preflight, hardening, docker_base, and all modules
+    # Run full site.yml --check including preflight, hardening, docker_base, and all modules.
+    # Use real become when root or passwordless sudo is available (e.g., CI runners where /etc/ssh exists).
+    can_become = (
+        getattr(os, "geteuid", lambda: 1)() == 0
+        or subprocess.run(
+            ["sudo", "-n", "true"],
+            stdout=subprocess.DEVNULL,
+            stderr=subprocess.DEVNULL,
+            check=False,
+        ).returncode
+        == 0
+    )
+    ansible_args = [
+        "-i",
+        str(inv),
+        "ansible/site.yml",
+        "-c",
+        "local",
+        "--check",
+        "-e",
+        "ansible_virtualization_type=docker",
+    ]
+    if not can_become:
+        ansible_args.extend(["-e", "ansible_become=false"])
     res = isolated_workspace.run_ansible(
-        [
-            "-i",
-            str(inv),
-            "ansible/site.yml",
-            "-c",
-            "local",
-            "--check",
-            "-e",
-            "ansible_become=false",
-            "-e",
-            "ansible_virtualization_type=docker",
-        ],
+        ansible_args,
         use_shim=False,
     )
     assert res.returncode == 0, res.stdout + res.stderr
