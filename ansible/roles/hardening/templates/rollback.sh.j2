@@ -1,0 +1,13 @@
+#!/usr/bin/env bash
+set -e
+logger -t vps-forge "TRIGGERING EMERGENCY ROLLBACK: Restoring SSH & Firewall" || true
+
+if [ -f /etc/ssh/sshd_config.vps-forge.bak ]; then
+  cp /etc/ssh/sshd_config.vps-forge.bak /etc/ssh/sshd_config
+fi
+rm -f /etc/ssh/sshd_config.d/99-vps-forge.conf
+rm -f /etc/systemd/system/ssh.socket.d/override.conf
+
+ufw --force disable || true
+systemctl daemon-reload
+systemctl restart ssh || systemctl restart sshd || true

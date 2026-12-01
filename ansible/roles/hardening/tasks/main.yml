@@ -1,0 +1,241 @@
+---
+- name: 更新软件源并安装基础安全组件
+  ansible.builtin.apt:
+    name:
+      - ufw
+      - fail2ban
+      - sudo
+      - curl
+      - ca-certificates
+    state: present
+    update_cache: true
+    cache_valid_time: 3600
+
+- name: 检测首次 --check 模式下依赖前置状态
+  ansible.builtin.shell: |
+    id -u "{{ admin_user }}" >/dev/null 2>&1 && echo "admin_user=1" || echo "admin_user=0"
+    command -v visudo >/dev/null 2>&1 && echo "visudo=1" || echo "visudo=0"
+    command -v ufw >/dev/null 2>&1 && echo "ufw=1" || echo "ufw=0"
+    command -v fail2ban-server >/dev/null 2>&1 && echo "fail2ban=1" || echo "fail2ban=0"
+    [ -f /etc/ssh/sshd_config ] && echo "sshd_config=1" || echo "sshd_config=0"
+    [ -d /etc/ssh/sshd_config.d ] && echo "sshd_config_d=1" || echo "sshd_config_d=0"
+    [ -d /run/systemd/system ] && echo "systemd_running=1" || echo "systemd_running=0"
+    iptables -L -n >/dev/null 2>&1 && echo "net_admin=1" || echo "net_admin=0"
+    ip6tables -L -n >/dev/null 2>&1 && echo "ip6tables_ok=1" || echo "ip6tables_ok=0"
+  register: hardening_prereqs
+  changed_when: false
+  check_mode: false
+
+- name: 判定目标是否为容器环境
+  ansible.builtin.set_fact:
+    _hardening_is_container: >-
+      {{ (ansible_virtualization_type | default('NA')) in ['docker', 'container', 'podman', 'lxc', 'containerd']
+         or ('container' in (ansible_virtualization_tech_guest | default([]))) }}
+
+- name: 创建非 root 运维账户并授予无密码 sudo
+  ansible.builtin.user:
+    name: "{{ admin_user }}"
+    shell: /bin/bash
+    groups: sudo
+    append: true
+    create_home: true
+
+- name: 配置运维账户 sudoers 规则
+  ansible.builtin.copy:
+    dest: "/etc/sudoers.d/90-{{ admin_user }}"
+    content: "{{ admin_user }} ALL=(ALL) NOPASSWD:ALL\n"
+    mode: "0440"
+    validate: "visudo -cf %s"
+  when: not ansible_check_mode or ('visudo=1' in hardening_prereqs.stdout_lines)
+
+- name: 部署 SSH 公钥到运维账户
+  ansible.posix.authorized_key:
+    user: "{{ admin_user }}"
+    state: present
+    key: "{{ lookup('file', ssh_public_key_path) }}"
+  when: not ansible_check_mode or ('admin_user=1' in hardening_prereqs.stdout_lines)
+
+- name: 备份当前 sshd_config（仅首次）
+  ansible.builtin.copy:
+    src: /etc/ssh/sshd_config
+    dest: /etc/ssh/sshd_config.vps-forge.bak
+    remote_src: true
+    force: false
+    mode: "0600"
+  when: "'sshd_config=1' in hardening_prereqs.stdout_lines"
+
+- name: 写入紧急回滚脚本
+  ansible.builtin.template:
+    src: rollback.sh.j2
+    dest: /usr/local/sbin/vps-forge-rollback.sh
+    mode: "0700"
+
+- name: "启动死人开关：若 {{ rollback_timeout_sec }} 秒内新端口验证失败则自动回滚"
+  ansible.builtin.shell: |
+    systemctl stop vps-forge-rollback.timer 2>/dev/null || true
+    systemctl reset-failed vps-forge-rollback.service 2>/dev/null || true
+    systemd-run --on-active={{ rollback_timeout_sec }}s --unit=vps-forge-rollback /usr/local/sbin/vps-forge-rollback.sh
+  changed_when: false
+  when:
+    - not ansible_check_mode
+    - (not _hardening_is_container) or ('systemd_running=1' in hardening_prereqs.stdout_lines)
+
+- name: 禁用 Ubuntu 22.10+ ssh.socket 激活机制以统一由 ssh.service 管理端口
+  ansible.builtin.shell: |
+    if systemctl is-active --quiet ssh.socket; then
+      systemctl disable --now ssh.socket
+      systemctl enable ssh.service
+      echo "DISABLE_SSH_SOCKET"
+    fi
+  register: ssh_socket_result
+  changed_when: "'DISABLE_SSH_SOCKET' in (ssh_socket_result.stdout | default(''))"
+  when:
+    - not ansible_check_mode
+    - (not _hardening_is_container) or ('systemd_running=1' in hardening_prereqs.stdout_lines)
+
+- name: 确保 /etc/ssh/sshd_config.d 目录存在
+  ansible.builtin.file:
+    path: /etc/ssh/sshd_config.d
+    state: directory
+    mode: "0755"
+
+- name: 写入独立 SSH 加固配置并验证合并后的完整 sshd 配置
+  block:
+    - name: 写入独立 SSH 加固碎片配置
+      ansible.builtin.copy:
+        dest: /etc/ssh/sshd_config.d/99-vps-forge.conf
+        mode: "0600"
+        backup: true
+        content: |
+          Port {{ target_ssh_port }}
+          PermitRootLogin no
+          PasswordAuthentication no
+          KbdInteractiveAuthentication no
+          PubkeyAuthentication yes
+          MaxAuthTries 3
+          AllowUsers {{ admin_user }}
+      register: sshd_dropin_result
+      when: not ansible_check_mode or ('sshd_config_d=1' in hardening_prereqs.stdout_lines)
+
+    - name: 校验合并后的完整 sshd 配置语法
+      ansible.builtin.command: /usr/sbin/sshd -t
+      changed_when: false
+      when: not ansible_check_mode
+  rescue:
+    - name: 清理或恢复失效的 SSH 加固碎片配置
+      ansible.builtin.shell: |
+        if [ -n "{{ sshd_dropin_result.backup_file | default('') }}" ] && [ -f "{{ sshd_dropin_result.backup_file | default('') }}" ]; then
+          cp "{{ sshd_dropin_result.backup_file | default('') }}" /etc/ssh/sshd_config.d/99-vps-forge.conf
+        else
+          rm -f /etc/ssh/sshd_config.d/99-vps-forge.conf
+        fi
+      changed_when: true
+      when: not ansible_check_mode
+
+    - name: 中止并报告 sshd -t 校验失败
+      ansible.builtin.fail:
+        msg: "合并后的 /usr/sbin/sshd -t 语法校验失败，已自动清理/恢复 /etc/ssh/sshd_config.d/99-vps-forge.conf"
+
+- name: 容器无 ip6tables 支持时关闭 UFW IPv6
+  ansible.builtin.lineinfile:
+    path: /etc/default/ufw
+    regexp: '^IPV6='
+    line: 'IPV6=no'
+  when:
+    - not ansible_check_mode
+    - _hardening_is_container
+    - "'ip6tables_ok=0' in hardening_prereqs.stdout_lines"
+    - "'net_admin=1' in hardening_prereqs.stdout_lines"
+
+- name: 配置 UFW 默认拒绝入站并放行目标 SSH 与业务端口
+  block:
+    - community.general.ufw:
+        rule: allow
+        port: "{{ target_ssh_port | string }}"
+        proto: tcp
+    - community.general.ufw:
+        rule: allow
+        port: "{{ item.port | string }}"
+        proto: "{{ item.proto }}"
+      loop: "{{ allow_ports }}"
+    - community.general.ufw:
+        state: enabled
+        policy: deny
+        direction: incoming
+  when:
+    - not ansible_check_mode or ('ufw=1' in hardening_prereqs.stdout_lines)
+    - (not _hardening_is_container) or ('net_admin=1' in hardening_prereqs.stdout_lines)
+
+- name: 重载 SSH 服务使新端口生效
+  ansible.builtin.service:
+    name: "{{ 'ssh' if ansible_distribution in ['Ubuntu', 'Debian'] else 'sshd' }}"
+    state: restarted
+  when:
+    - not ansible_check_mode
+    - (not _hardening_is_container) or ('systemd_running=1' in hardening_prereqs.stdout_lines)
+    - (sshd_dropin_result is changed) or ((ansible_port | int) != (target_ssh_port | int)) or (ssh_socket_result is changed)
+
+- name: 确保 SSH 服务处于运行与开机自启状态
+  ansible.builtin.service:
+    name: "{{ 'ssh' if ansible_distribution in ['Ubuntu', 'Debian'] else 'sshd' }}"
+    state: started
+    enabled: true
+  when:
+    - not ansible_check_mode
+    - (not _hardening_is_container) or ('systemd_running=1' in hardening_prereqs.stdout_lines)
+
+- name: 从控制端验证新 SSH 端口与密钥真实握手（不通过绝不撤销回滚）
+  delegate_to: localhost
+  become: false
+  ansible.builtin.command:
+    argv:
+      - ssh
+      - -o
+      - BatchMode=yes
+      - -o
+      - StrictHostKeyChecking=no
+      - -o
+      - UserKnownHostsFile=/dev/null
+      - -o
+      - ConnectTimeout=8
+      - -i
+      - "{{ ansible_ssh_private_key_file }}"
+      - -p
+      - "{{ target_ssh_port }}"
+      - "{{ admin_user }}@{{ ansible_host }}"
+      - "echo HANDSHAKE_OK"
+  register: ssh_verify
+  retries: 3
+  delay: 3
+  until: ssh_verify.rc == 0
+  changed_when: false
+  when: not ansible_check_mode
+
+- name: 切换后续任务的连接上下文为新端口与运维账户
+  ansible.builtin.set_fact:
+    ansible_port: "{{ target_ssh_port }}"
+    ansible_user: "{{ admin_user }}"
+  when: not ansible_check_mode
+
+- name: 新连接验证通过，正式解除 180 秒自动回滚定时任务
+  ansible.builtin.command: systemctl stop vps-forge-rollback.timer
+  failed_when: false
+  changed_when: false
+  when:
+    - not ansible_check_mode
+    - (not _hardening_is_container) or ('systemd_running=1' in hardening_prereqs.stdout_lines)
+
+- name: 启动 Fail2ban 防暴力破解
+  ansible.builtin.service:
+    name: fail2ban
+    state: started
+    enabled: true
+  when:
+    - not ansible_check_mode or ('fail2ban=1' in hardening_prereqs.stdout_lines)
+    - (not _hardening_is_container) or ('systemd_running=1' in hardening_prereqs.stdout_lines)
+
+- name: 输出首次 --check 模式跳过说明
+  ansible.builtin.debug:
+    msg: >-
+      [check-mode] 已根据目标机当前前置状态安全跳过尚未创建的依赖项（prereqs={{ hardening_prereqs.stdout_lines | join(', ') }}）。
+  when: ansible_check_mode

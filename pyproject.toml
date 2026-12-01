@@ -1,0 +1,76 @@
+[project]
+name = "vps-forge"
+version = "0.1.0"
+description = "Idempotent, rollback-safe VPS provisioning framework (Ansible + Python CLI)"
+readme = "README.md"
+license = "MIT"
+requires-python = ">=3.10"
+authors = [
+    { name = "yangdw2024" },
+]
+keywords = ["vps", "ansible", "devops", "provisioning", "docker", "caddy", "sing-box", "hardening"]
+classifiers = [
+    "Development Status :: 4 - Beta",
+    "Environment :: Console",
+    "Intended Audience :: Developers",
+    "Intended Audience :: System Administrators",
+    "Operating System :: POSIX :: Linux",
+    "Operating System :: MacOS",
+    "Operating System :: Microsoft :: Windows",
+    "Programming Language :: Python :: 3",
+    "Programming Language :: Python :: 3.10",
+    "Programming Language :: Python :: 3.11",
+    "Programming Language :: Python :: 3.12",
+    "Programming Language :: Python :: 3.13",
+    "Topic :: System :: Systems Administration",
+]
+dependencies = [
+    "typer>=0.12.0",
+    "rich>=13.7.0",
+    "pyyaml>=6.0.1",
+    "pydantic>=2.7.0",
+    "ansible-core>=2.16.0",
+]
+
+[project.urls]
+Homepage = "https://github.com/yangdw2024/VPSForge"
+Repository = "https://github.com/yangdw2024/VPSForge"
+Issues = "https://github.com/yangdw2024/VPSForge/issues"
+
+[project.optional-dependencies]
+dev = [
+    "pytest>=8.0.0",
+    "ruff>=0.6.0",
+]
+
+[project.scripts]
+vps-forge = "vps_forge.cli:app"
+
+[build-system]
+requires = ["hatchling>=1.21"]
+build-backend = "hatchling.build"
+
+[tool.hatch.build.targets.wheel]
+packages = ["vps_forge"]
+
+[tool.hatch.build.targets.wheel.force-include]
+"ansible" = "vps_forge/_assets/ansible"
+"config.example.yaml" = "vps_forge/_assets/config.example.yaml"
+
+[tool.hatch.build.targets.sdist]
+include = [
+    "/vps_forge",
+    "/ansible",
+    "/config.example.yaml",
+    "/Makefile",
+    "/README.md",
+    "/LICENSE",
+    "/pyproject.toml",
+    "/scripts",
+    "/docker",
+    "/tests",
+]
+exclude = [
+    "/ansible/inventory",
+    "**/__pycache__",
+]

@@ -1,0 +1,13 @@
+---
+- name: 校验操作系统兼容性（Debian / Ubuntu）
+  ansible.builtin.assert:
+    that:
+      - ansible_os_family == "Debian"
+    fail_msg: "当前模板仅针对 Debian/Ubuntu 验证，检测到: {{ ansible_distribution }}"
+
+- name: 输出目标节点硬件基线
+  ansible.builtin.debug:
+    msg: >-
+      Host={{ inventory_hostname }} | OS={{ ansible_distribution }} {{ ansible_distribution_version }} |
+      Arch={{ ansible_architecture }} | RAM={{ ansible_memtotal_mb }}MB |
+      CurrentSSHPort={{ ansible_port }}

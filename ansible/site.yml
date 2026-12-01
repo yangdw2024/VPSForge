@@ -1,0 +1,23 @@
+---
+- name: VPS-Forge 全自动编排流水线
+  hosts: all
+  become: true
+  gather_facts: true
+
+  roles:
+    - role: preflight
+      tags: [preflight]
+    - role: hardening
+      tags: [hardening]
+    - role: docker_base
+      tags: [docker]
+      when: "'docker_base' in enabled_modules"
+    - role: modules/caddy_tls
+      tags: [caddy_tls, modules]
+      when: "'caddy_tls' in enabled_modules"
+    - role: modules/proxy_stack
+      tags: [proxy_stack, modules]
+      when: "'proxy_stack' in enabled_modules"
+    - role: modules/monitor
+      tags: [monitor, modules]
+      when: "'monitor' in enabled_modules"

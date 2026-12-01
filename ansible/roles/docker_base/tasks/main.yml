@@ -1,0 +1,92 @@
+---
+- name: 检测首次 --check 模式下 Docker 前置状态
+  ansible.builtin.shell: |
+    [ -d /etc/docker ] && echo "docker_dir=1" || echo "docker_dir=0"
+    getent group docker >/dev/null 2>&1 && echo "docker_group=1" || echo "docker_group=0"
+    id -u "{{ admin_user }}" >/dev/null 2>&1 && echo "admin_user=1" || echo "admin_user=0"
+  register: docker_prereqs
+  changed_when: false
+  check_mode: false
+
+- name: 设置系统时区
+  community.general.timezone:
+    name: "{{ timezone }}"
+
+- name: 开启内核 BBR 拥塞控制与基础网络队列优化
+  ansible.posix.sysctl:
+    name: "{{ item.key }}"
+    value: "{{ item.value }}"
+    sysctl_file: /etc/sysctl.d/99-vps-forge.conf
+    reload: true
+  loop:
+    - { key: "net.core.default_qdisc", value: "fq" }
+    - { key: "net.ipv4.tcp_congestion_control", value: "bbr" }
+    - { key: "net.ipv4.ip_forward", value: "1" }
+  when:
+    - enable_bbr | bool
+    - (ansible_virtualization_type | default('NA')) not in ['docker', 'container', 'podman', 'lxc', 'containerd']
+    - "'container' not in (ansible_virtualization_tech_guest | default([]))"
+
+- name: 内存低于 2GB 时自动创建 Swap 防止 OOM
+  ansible.builtin.shell: |
+    if [ ! -f /swapfile ]; then
+      fallocate -l {{ swap_size_mb }}M /swapfile
+      chmod 600 /swapfile
+      mkswap /swapfile
+      swapon /swapfile
+      echo '/swapfile none swap sw 0 0' >> /etc/fstab
+    fi
+  args:
+    creates: /swapfile
+  when:
+    - swap_size_mb > 0 and ansible_memtotal_mb < 2048
+    - (ansible_virtualization_type | default('NA')) not in ['docker', 'container', 'podman', 'lxc', 'containerd']
+    - "'container' not in (ansible_virtualization_tech_guest | default([]))"
+
+- name: 安装 Docker Engine 与 Compose 插件（使用官方脚本，幂等检测）
+  ansible.builtin.shell: curl -fsSL https://get.docker.com | sh
+  args:
+    creates: /usr/bin/docker
+
+- name: 确保 /etc/docker 目录存在
+  ansible.builtin.file:
+    path: /etc/docker
+    state: directory
+    mode: "0755"
+
+- name: 限制 Docker 容器日志大小（防止小硬盘被日志撑爆）
+  ansible.builtin.copy:
+    dest: /etc/docker/daemon.json
+    mode: "0644"
+    content: |
+      {
+        "log-driver": "json-file",
+        "log-opts": {
+          "max-size": "10m",
+          "max-file": "3"
+        },
+        "live-restore": true
+      }
+  notify: restart docker
+  when: not ansible_check_mode or ('docker_dir=1' in docker_prereqs.stdout_lines)
+
+- name: 若 daemon.json 变更则立即应用 Docker 配置
+  ansible.builtin.meta: flush_handlers
+
+- name: 确保 Docker 服务已启动并开机自启
+  ansible.builtin.service:
+    name: docker
+    state: started
+    enabled: true
+  when:
+    - not ansible_check_mode
+    - (((ansible_virtualization_type | default('NA')) not in ['docker', 'container', 'podman', 'lxc', 'containerd'])
+       and ('container' not in (ansible_virtualization_tech_guest | default([]))))
+      or ((ansible_service_mgr | default('')) == 'systemd')
+
+- name: 将运维账户加入 docker 组
+  ansible.builtin.user:
+    name: "{{ admin_user }}"
+    groups: docker
+    append: true
+  when: not ansible_check_mode or ('docker_group=1' in docker_prereqs.stdout_lines and 'admin_user=1' in docker_prereqs.stdout_lines)

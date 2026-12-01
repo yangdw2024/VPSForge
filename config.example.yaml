@@ -1,0 +1,97 @@
+global:
+  admin_user: ops
+  timezone: UTC
+  enable_bbr: true
+  swap_size_mb: 2048               # 内存小于 2GB 时自动补齐 Swap
+  rollback_timeout_sec: 180        # 改 SSH/防火墙失联后的自动回滚秒数
+
+nodes:
+  - name: tokyo-relay
+    role: relay
+    host: 203.0.113.10
+    initial_ssh_port: 22           # 首次连接端口
+    target_ssh_port: 2222          # 加固后的目标 SSH 端口
+    initial_user: root
+    ssh_private_key: ~/.ssh/id_ed25519
+    ssh_public_key: ~/.ssh/id_ed25519.pub
+    allow_ports:
+      - { port: 80, proto: tcp }
+      - { port: 443, proto: tcp }
+      - { port: 443, proto: udp }
+    modules:
+      - docker_base
+      # 按需开启可插拔业务模块:
+      # - caddy_tls
+      # - proxy_stack
+      # - monitor
+    # caddy_tls:
+    #   enabled: true
+    #   domain: relay.example.com        # tls_mode=acme 时必须为有效公网域名
+    #   email: admin@example.com
+    #   tls_mode: acme                   # acme | internal | off
+    #   mode: reverse_proxy              # reverse_proxy | masquerade | both
+    #   upstream: 127.0.0.1:10443
+    #   masquerade_root: /srv/www
+    #   masquerade_title: Welcome
+    #   http_port: 80
+    #   https_port: 443
+    # proxy_stack:
+    #   enabled: true
+    #   mode: relay                      # standalone | relay | landing
+    #   protocol: vless_ws               # vless_ws | trojan | shadowsocks
+    #   listen_host: 0.0.0.0
+    #   listen_port: 10443
+    #   ws_path: /ws
+    #   public_host: relay.example.com   # 可选：反代域名或公网入口主机
+    #   public_port: 443                 # 可选：若经 caddy_tls 反代可设为 443
+    #   landing_node: us-landing         # mode=relay 时必填，指向落地节点名称
+    #   local_socks_port: 10808          # 远端本地 SOCKS5 端口（供 doctor --deep 巡检）
+    # monitor:
+    #   enabled: true
+    #   listen_host: 127.0.0.1
+    #   port: 9100
+    #   health_port: 9101
+    #   scrape_interval_sec: 15
+    #   check_containers:
+    #     - vps-forge-caddy
+    #     - vps-forge-proxy
+    # module_vars:                       # 可选：覆盖模块变量或注入额外 Ansible host_vars
+    #   caddy_tls:
+    #     masquerade_title: My Site
+
+  # 可继续追加第二台 VPS 实现多机协同（中转 -> 落地 -> 上游住宅代理）：
+  # - name: us-landing
+  #   role: landing
+  #   host: 198.51.100.25
+  #   initial_ssh_port: 22
+  #   target_ssh_port: 2222
+  #   initial_user: root
+  #   ssh_private_key: ~/.ssh/id_ed25519
+  #   ssh_public_key: ~/.ssh/id_ed25519.pub
+  #   allow_ports:
+  #     - { port: 443, proto: tcp }
+  #     - { port: 443, proto: udp }
+  #   modules:
+  #     - docker_base
+  #     - caddy_tls
+  #     - proxy_stack
+  #     - monitor
+  #   caddy_tls:
+  #     domain: landing.example.com
+  #     tls_mode: acme
+  #     mode: both
+  #     upstream: 127.0.0.1:10443
+  #   proxy_stack:
+  #     mode: landing
+  #     protocol: vless_ws
+  #     listen_port: 10443
+  #     public_host: landing.example.com
+  #     public_port: 443
+  #     upstream_proxy:                  # 可选：落地节点通过上游住宅代理链式出站
+  #       type: socks                    # socks | http
+  #       host: 203.0.113.99
+  #       port: 1080
+  #       username: res_user
+  #       password: res_password
+  #   monitor:
+  #     enabled: true

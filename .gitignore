@@ -1,0 +1,34 @@
+# Sensitive / generated runtime files
+config.yaml
+output/
+ansible/inventory/
+.env
+.env.*
+*cred*
+*token*
+*secret*
+*.key
+*.pem
+*.zip
+
+# Python
+.venv/
+venv/
+__pycache__/
+*.py[cod]
+*$py.class
+*.egg-info/
+.pytest_cache/
+.ruff_cache/
+.mypy_cache/
+dist/
+build/
+
+# Node / npm
+npm/node_modules/
+
+# OS / Editor
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/

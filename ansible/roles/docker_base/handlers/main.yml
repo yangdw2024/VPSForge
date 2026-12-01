@@ -1,0 +1,10 @@
+---
+- name: restart docker
+  ansible.builtin.service:
+    name: docker
+    state: restarted
+  when:
+    - not ansible_check_mode
+    - (((ansible_virtualization_type | default('NA')) not in ['docker', 'container', 'podman', 'lxc', 'containerd'])
+       and ('container' not in (ansible_virtualization_tech_guest | default([]))))
+      or ((ansible_service_mgr | default('')) == 'systemd')
