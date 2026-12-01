@@ -1,0 +1,55 @@
+{%- if _monitor is not defined -%}
+{%- set _ns = namespace(cfg={}) -%}
+{%- if _monitor_defaults is defined and _monitor_defaults is mapping -%}{%- set _ = _ns.cfg.update(_monitor_defaults) -%}{%- endif -%}
+{%- if monitor is defined and monitor is mapping -%}{%- set _ = _ns.cfg.update(monitor) -%}{%- endif -%}
+{%- if hostvars is defined and inventory_hostname is defined and hostvars[inventory_hostname] is defined -%}
+{%- set _hv = hostvars[inventory_hostname] -%}
+{%- if _hv.monitor is defined and _hv.monitor is mapping -%}{%- set _ = _ns.cfg.update(_hv.monitor) -%}{%- endif -%}
+{%- if _hv.module_vars is defined and _hv.module_vars is mapping and _hv.module_vars.monitor is defined and _hv.module_vars.monitor is mapping -%}{%- set _ = _ns.cfg.update(_hv.module_vars.monitor) -%}{%- endif -%}
+{%- endif -%}
+{%- set _monitor = _ns.cfg -%}
+{%- endif -%}
+{% set _raw_listen_host = _monitor.listen_host | default("127.0.0.1", true) | string %}
+{% set _listen_host = ("[" ~ _raw_listen_host ~ "]") if (":" in _raw_listen_host and not _raw_listen_host.startswith("[")) else _raw_listen_host %}
+{% set _probe_ip = "127.0.0.1" if _raw_listen_host in ["0.0.0.0", "::", "[::]"] else _raw_listen_host %}
+{% set _probe_host = ("[" ~ _probe_ip ~ "]") if (":" in _probe_ip and not _probe_ip.startswith("[")) else _probe_ip %}
+services:
+  node-exporter:
+    image: {{ _monitor.image }}
+    container_name: {{ _monitor.container_name }}
+    restart: unless-stopped
+    network_mode: host
+    pid: host
+    command:
+      - "--path.rootfs=/host"
+      - "--web.listen-address={{ _listen_host }}:{{ _monitor.port | int }}"
+    volumes:
+      - /:/host:ro
+    healthcheck:
+      test: ["CMD", "wget", "-q", "--spider", "http://{{ _probe_host }}:{{ _monitor.port | int }}/metrics"]
+      interval: {{ _monitor.scrape_interval_sec | int }}s
+      timeout: 5s
+      retries: 3
+      start_period: 5s
+
+  health:
+    image: {{ _monitor.health_image | default("python:3.12-alpine", true) }}
+    container_name: {{ _monitor.container_name }}-health
+    restart: unless-stopped
+    network_mode: host
+    depends_on:
+      - node-exporter
+    command:
+      - "python3"
+      - "/srv/health/server.py"
+      - "{{ _listen_host }}:{{ _monitor.health_port | int }}"
+      - "/srv/health/healthz"
+    volumes:
+      - ./health:/srv/health:ro
+      - /var/run/docker.sock:/var/run/docker.sock:ro
+    healthcheck:
+      test: ["CMD-SHELL", "python3 -c \"import urllib.request; urllib.request.urlopen('http://{{ _probe_host }}:{{ _monitor.health_port | int }}/healthz', timeout=3).read(); urllib.request.urlopen('http://{{ _probe_host }}:{{ _monitor.port | int }}/metrics', timeout=3).read()\""]
+      interval: {{ _monitor.scrape_interval_sec | int }}s
+      timeout: 5s
+      retries: 3
+      start_period: 5s

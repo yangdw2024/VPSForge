@@ -1,0 +1,26 @@
+{%- if _proxy_stack is not defined -%}
+{%- set _ns = namespace(cfg={}) -%}
+{%- if _proxy_stack_defaults is defined and _proxy_stack_defaults is mapping -%}{%- set _ = _ns.cfg.update(_proxy_stack_defaults) -%}{%- endif -%}
+{%- if proxy_stack is defined and proxy_stack is mapping -%}{%- set _ = _ns.cfg.update(proxy_stack) -%}{%- endif -%}
+{%- if hostvars is defined and inventory_hostname is defined and hostvars[inventory_hostname] is defined -%}
+{%- set _hv = hostvars[inventory_hostname] -%}
+{%- if _hv.proxy_stack is defined and _hv.proxy_stack is mapping -%}{%- set _ = _ns.cfg.update(_hv.proxy_stack) -%}{%- endif -%}
+{%- if _hv.module_vars is defined and _hv.module_vars is mapping and _hv.module_vars.proxy_stack is defined and _hv.module_vars.proxy_stack is mapping -%}{%- set _ = _ns.cfg.update(_hv.module_vars.proxy_stack) -%}{%- endif -%}
+{%- endif -%}
+{%- set _proxy_stack = _ns.cfg -%}
+{%- endif -%}
+services:
+  sing-box:
+    image: {{ _proxy_stack.image }}
+    container_name: {{ _proxy_stack.container_name }}
+    restart: unless-stopped
+    network_mode: host
+    command: ["run", "-c", "/etc/sing-box/config.json"]
+    volumes:
+      - ./config.json:/etc/sing-box/config.json:ro
+    healthcheck:
+      test: ["CMD", "sing-box", "check", "-c", "/etc/sing-box/config.json"]
+      interval: 15s
+      timeout: 5s
+      retries: 3
+      start_period: 5s

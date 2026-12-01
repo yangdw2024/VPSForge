@@ -1,0 +1,166 @@
+---
+- name: 合并 caddy_tls 默认值与节点自定义配置
+  ansible.builtin.set_fact:
+    _caddy_tls: >-
+      {{
+        _caddy_tls_defaults
+        | combine(
+            (caddy_tls | default({}, true))
+            if (caddy_tls is defined and caddy_tls is mapping)
+            else {},
+            recursive=True
+          )
+        | combine(
+            (module_vars.caddy_tls
+             if (module_vars is defined and module_vars is mapping and module_vars.caddy_tls is defined and module_vars.caddy_tls is mapping)
+             else {}),
+            recursive=True
+          )
+      }}
+
+- name: 检测首次 --check 模式下 caddy_tls 前置状态
+  ansible.builtin.shell: |
+    [ -d "{{ caddy_tls_base_dir }}" ] && echo "dir_exists=1" || echo "dir_exists=0"
+    [ -d "{{ _caddy_tls.masquerade_root }}" ] && echo "www_exists=1" || echo "www_exists=0"
+    command -v docker >/dev/null 2>&1 && echo "docker_ok=1" || echo "docker_ok=0"
+    docker compose version >/dev/null 2>&1 && echo "compose_ok=1" || echo "compose_ok=0"
+  register: caddy_tls_prereqs
+  changed_when: false
+  check_mode: false
+  when: _caddy_tls.enabled | bool
+
+- name: 确保 caddy_tls 部署与伪装站点目录存在
+  ansible.builtin.file:
+    path: "{{ item }}"
+    state: directory
+    mode: "0755"
+  loop:
+    - "{{ caddy_tls_base_dir }}"
+    - "{{ caddy_tls_base_dir }}/data"
+    - "{{ caddy_tls_base_dir }}/config"
+    - "{{ _caddy_tls.masquerade_root }}"
+  when: _caddy_tls.enabled | bool
+
+- name: 渲染 Caddyfile 配置
+  ansible.builtin.template:
+    src: Caddyfile.j2
+    dest: "{{ caddy_tls_base_dir }}/Caddyfile"
+    mode: "0644"
+  register: caddy_tls_caddyfile
+  when:
+    - _caddy_tls.enabled | bool
+    - not ansible_check_mode or ('dir_exists=1' in caddy_tls_prereqs.stdout_lines)
+
+- name: 渲染 caddy_tls docker-compose.yml
+  ansible.builtin.template:
+    src: docker-compose.yml.j2
+    dest: "{{ caddy_tls_base_dir }}/docker-compose.yml"
+    mode: "0644"
+  register: caddy_tls_compose
+  when:
+    - _caddy_tls.enabled | bool
+    - not ansible_check_mode or ('dir_exists=1' in caddy_tls_prereqs.stdout_lines)
+
+- name: 渲染伪装站点静态首页
+  ansible.builtin.template:
+    src: index.html.j2
+    dest: "{{ _caddy_tls.masquerade_root }}/index.html"
+    mode: "0644"
+  register: caddy_tls_index
+  when:
+    - _caddy_tls.enabled | bool
+    - not ansible_check_mode or ('www_exists=1' in caddy_tls_prereqs.stdout_lines)
+
+- name: 校验 Caddyfile 语法
+  ansible.builtin.command:
+    argv:
+      - docker
+      - run
+      - --rm
+      - --entrypoint
+      - caddy
+      - -v
+      - "{{ caddy_tls_base_dir }}/Caddyfile:/etc/caddy/Caddyfile:ro"
+      - "{{ _caddy_tls.image }}"
+      - validate
+      - --config
+      - /etc/caddy/Caddyfile
+  changed_when: false
+  when:
+    - _caddy_tls.enabled | bool
+    - not ansible_check_mode
+
+- name: 查询 caddy_tls 当前运行中的服务
+  ansible.builtin.command:
+    argv:
+      - docker
+      - compose
+      - -f
+      - "{{ caddy_tls_base_dir }}/docker-compose.yml"
+      - ps
+      - --status
+      - running
+      - --services
+  register: caddy_tls_ps
+  changed_when: false
+  failed_when: false
+  when:
+    - _caddy_tls.enabled | bool
+    - not ansible_check_mode
+
+- name: 配置变更时重建并启动 caddy_tls 容器
+  ansible.builtin.command:
+    argv:
+      - docker
+      - compose
+      - -f
+      - "{{ caddy_tls_base_dir }}/docker-compose.yml"
+      - up
+      - -d
+      - --force-recreate
+      - --remove-orphans
+  when:
+    - _caddy_tls.enabled | bool
+    - not ansible_check_mode
+    - (caddy_tls_caddyfile is changed) or (caddy_tls_compose is changed) or (caddy_tls_index is changed)
+
+- name: 容器未运行时启动 caddy_tls 服务
+  ansible.builtin.command:
+    argv:
+      - docker
+      - compose
+      - -f
+      - "{{ caddy_tls_base_dir }}/docker-compose.yml"
+      - up
+      - -d
+      - --remove-orphans
+  when:
+    - _caddy_tls.enabled | bool
+    - not ansible_check_mode
+    - not ((caddy_tls_caddyfile is changed) or (caddy_tls_compose is changed) or (caddy_tls_index is changed))
+    - "'caddy' not in (caddy_tls_ps.stdout_lines | default([]))"
+
+- name: 确认 caddy_tls 容器处于运行状态
+  ansible.builtin.command:
+    argv:
+      - docker
+      - inspect
+      - -f
+      - '{{"{{.State.Running}}"}}'
+      - "{{ _caddy_tls.container_name }}"
+  register: caddy_tls_running
+  retries: 5
+  delay: 2
+  until: (caddy_tls_running.stdout | default('') | trim) == 'true'
+  changed_when: false
+  when:
+    - _caddy_tls.enabled | bool
+    - not ansible_check_mode
+
+- name: 输出首次 --check 模式 caddy_tls 跳过说明
+  ansible.builtin.debug:
+    msg: >-
+      [check-mode] caddy_tls 已完成前置检查（prereqs={{ caddy_tls_prereqs.stdout_lines | default([]) | join(', ') }}），运行时校验与容器操作已安全跳过。
+  when:
+    - _caddy_tls.enabled | bool
+    - ansible_check_mode

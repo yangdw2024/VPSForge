@@ -1,0 +1,40 @@
+---
+proxy_stack_base_dir: /opt/vps-forge/proxy_stack
+
+_proxy_stack_defaults:
+  enabled: true
+  mode: "standalone"
+  protocol: "vless_ws"
+  listen_host: "0.0.0.0"
+  listen_port: 10443
+  ws_path: "/ws"
+  public_host: null
+  public_port: null
+  landing_node: null
+  upstream_proxy: null
+  uuid: null
+  password: null
+  local_socks_port: 10808
+  ss_method: "aes-256-gcm"
+  image: "ghcr.io/sagernet/sing-box:v1.10.7"
+  container_name: "vps-forge-proxy"
+  relay_target: null
+
+proxy_stack:
+  enabled: true
+  mode: "standalone"
+  protocol: "vless_ws"
+  listen_host: "0.0.0.0"
+  listen_port: 10443
+  ws_path: "/ws"
+  public_host: null
+  public_port: null
+  landing_node: null
+  upstream_proxy: null
+  uuid: null
+  password: null
+  local_socks_port: 10808
+  ss_method: "aes-256-gcm"
+  image: "ghcr.io/sagernet/sing-box:v1.10.7"
+  container_name: "vps-forge-proxy"
+  relay_target: null

@@ -1,0 +1,90 @@
+{%- if _caddy_tls is not defined -%}
+{%- set _ns = namespace(cfg={}) -%}
+{%- if _caddy_tls_defaults is defined and _caddy_tls_defaults is mapping -%}{%- set _ = _ns.cfg.update(_caddy_tls_defaults) -%}{%- endif -%}
+{%- if caddy_tls is defined and caddy_tls is mapping -%}{%- set _ = _ns.cfg.update(caddy_tls) -%}{%- endif -%}
+{%- if hostvars is defined and inventory_hostname is defined and hostvars[inventory_hostname] is defined -%}
+{%- set _hv = hostvars[inventory_hostname] -%}
+{%- if _hv.caddy_tls is defined and _hv.caddy_tls is mapping -%}{%- set _ = _ns.cfg.update(_hv.caddy_tls) -%}{%- endif -%}
+{%- if _hv.module_vars is defined and _hv.module_vars is mapping and _hv.module_vars.caddy_tls is defined and _hv.module_vars.caddy_tls is mapping -%}{%- set _ = _ns.cfg.update(_hv.module_vars.caddy_tls) -%}{%- endif -%}
+{%- endif -%}
+{%- set _caddy_tls = _ns.cfg -%}
+{%- endif -%}
+{
+    http_port {{ _caddy_tls.http_port | int }}
+    https_port {{ _caddy_tls.https_port | int }}
+{% if _caddy_tls.tls_mode == "acme" and _caddy_tls.email %}
+    email {{ _caddy_tls.email }}
+{% endif %}
+{% if _caddy_tls.tls_mode == "off" %}
+    auto_https off
+{% endif %}
+}
+
+{% if _caddy_tls.tls_mode == "off" %}
+{% if _caddy_tls.domain in ["localhost", "127.0.0.1", "*"] %}
+:{{ _caddy_tls.http_port | int }} {
+{% else %}
+http://{{ _caddy_tls.domain }}:{{ _caddy_tls.http_port | int }} {
+{% endif %}
+{% elif _caddy_tls.tls_mode == "internal" %}
+{{ _caddy_tls.domain }}:{{ _caddy_tls.https_port | int }} {
+    tls internal
+{% else %}
+{% if (_caddy_tls.https_port | int) == 443 %}
+{{ _caddy_tls.domain }} {
+{% else %}
+{{ _caddy_tls.domain }}:{{ _caddy_tls.https_port | int }} {
+{% endif %}
+{% endif %}
+{% if _caddy_tls.mode == "reverse_proxy" %}
+    reverse_proxy {{ _caddy_tls.upstream }}
+{% elif _caddy_tls.mode == "masquerade" %}
+{% set _masq_root = _caddy_tls.masquerade_root | string %}
+{% if ' ' in _masq_root or '\t' in _masq_root or '"' in _masq_root or '\\' in _masq_root %}
+    root * "{{ _masq_root | replace('\\', '\\\\') | replace('"', '\\"') }}"
+{% else %}
+    root * {{ _masq_root }}
+{% endif %}
+    file_server
+{% else %}
+{% set _hv_node = (hostvars[inventory_hostname] if (hostvars is defined and inventory_hostname is defined and hostvars[inventory_hostname] is defined and hostvars[inventory_hostname] is mapping) else {}) %}
+{% set _hv_mv_ps = (_hv_node.module_vars.proxy_stack if (_hv_node.module_vars is defined and _hv_node.module_vars is mapping and _hv_node.module_vars.proxy_stack is defined and _hv_node.module_vars.proxy_stack is mapping) else {}) %}
+{% set _mv_ps = (module_vars.proxy_stack if (module_vars is defined and module_vars is mapping and module_vars.proxy_stack is defined and module_vars.proxy_stack is mapping) else {}) %}
+{% set _hv_ps = (_hv_node.proxy_stack if (_hv_node.proxy_stack is defined and _hv_node.proxy_stack is mapping) else {}) %}
+{% set _ps_eff = (_proxy_stack if (_proxy_stack is defined and _proxy_stack is mapping) else {}) %}
+{% set _ps_raw = (proxy_stack if (proxy_stack is defined and proxy_stack is mapping) else {}) %}
+{% set _ps_ns = namespace(ws='/ws') %}
+{% if _ps_raw.ws_path is defined and _ps_raw.ws_path is not none and _ps_raw.ws_path %}
+{% set _ps_ns.ws = _ps_raw.ws_path %}
+{% endif %}
+{% if _ps_eff.ws_path is defined and _ps_eff.ws_path is not none and _ps_eff.ws_path %}
+{% set _ps_ns.ws = _ps_eff.ws_path %}
+{% endif %}
+{% if _hv_ps.ws_path is defined and _hv_ps.ws_path is not none and _hv_ps.ws_path %}
+{% set _ps_ns.ws = _hv_ps.ws_path %}
+{% endif %}
+{% if _mv_ps.ws_path is defined and _mv_ps.ws_path is not none and _mv_ps.ws_path %}
+{% set _ps_ns.ws = _mv_ps.ws_path %}
+{% endif %}
+{% if _hv_mv_ps.ws_path is defined and _hv_mv_ps.ws_path is not none and _hv_mv_ps.ws_path %}
+{% set _ps_ns.ws = _hv_mv_ps.ws_path %}
+{% endif %}
+{% set _ps_ws = _ps_ns.ws %}
+{% set _ws_path = _caddy_tls.ws_path if (_caddy_tls.ws_path is defined and _caddy_tls.ws_path is not none and _caddy_tls.ws_path) else _ps_ws %}
+    @proxy_ws {
+        path {{ _ws_path }} {{ _ws_path }}/*
+    }
+    handle @proxy_ws {
+        reverse_proxy {{ _caddy_tls.upstream }}
+    }
+    handle {
+{% set _masq_root_both = _caddy_tls.masquerade_root | string %}
+{% if ' ' in _masq_root_both or '\t' in _masq_root_both or '"' in _masq_root_both or '\\' in _masq_root_both %}
+        root * "{{ _masq_root_both | replace('\\', '\\\\') | replace('"', '\\"') }}"
+{% else %}
+        root * {{ _masq_root_both }}
+{% endif %}
+        file_server
+    }
+{% endif %}
+}

@@ -1,0 +1,161 @@
+---
+- name: 合并 proxy_stack 默认值与节点自定义配置
+  ansible.builtin.set_fact:
+    _proxy_stack: >-
+      {{
+        _proxy_stack_defaults
+        | combine(
+            (proxy_stack | default({}, true))
+            if (proxy_stack is defined and proxy_stack is mapping)
+            else {},
+            recursive=True
+          )
+        | combine(
+            (module_vars.proxy_stack
+             if (module_vars is defined and module_vars is mapping and module_vars.proxy_stack is defined and module_vars.proxy_stack is mapping)
+             else {}),
+            recursive=True
+          )
+      }}
+
+- name: 检测首次 --check 模式下 proxy_stack 前置状态
+  ansible.builtin.shell: |
+    [ -d "{{ proxy_stack_base_dir }}" ] && echo "dir_exists=1" || echo "dir_exists=0"
+    command -v docker >/dev/null 2>&1 && echo "docker_ok=1" || echo "docker_ok=0"
+    docker compose version >/dev/null 2>&1 && echo "compose_ok=1" || echo "compose_ok=0"
+  register: proxy_stack_prereqs
+  changed_when: false
+  check_mode: false
+  when: _proxy_stack.enabled | bool
+
+- name: 校验 proxy_stack 必需凭证与 relay 拓扑参数
+  ansible.builtin.assert:
+    that:
+      - _proxy_stack.protocol != 'vless_ws' or ((_proxy_stack.uuid | default('', true) | string | length) > 0)
+      - _proxy_stack.protocol not in ['trojan', 'shadowsocks'] or ((_proxy_stack.password | default('', true) | string | length) > 0)
+      - _proxy_stack.mode != 'relay' or (_proxy_stack.relay_target is defined and _proxy_stack.relay_target is mapping)
+    fail_msg: "proxy_stack 缺少必需的 uuid / password / relay_target 配置，请通过 vps-forge apply 编译生成"
+  when:
+    - _proxy_stack.enabled | bool
+    - not ansible_check_mode
+
+- name: 确保 proxy_stack 部署目录存在
+  ansible.builtin.file:
+    path: "{{ proxy_stack_base_dir }}"
+    state: directory
+    mode: "0750"
+  when: _proxy_stack.enabled | bool
+
+- name: 渲染 sing-box 服务端配置 config.json
+  ansible.builtin.template:
+    src: config.json.j2
+    dest: "{{ proxy_stack_base_dir }}/config.json"
+    mode: "0600"
+  register: proxy_stack_config
+  when:
+    - _proxy_stack.enabled | bool
+    - not ansible_check_mode or ('dir_exists=1' in proxy_stack_prereqs.stdout_lines)
+
+- name: 渲染 proxy_stack docker-compose.yml
+  ansible.builtin.template:
+    src: docker-compose.yml.j2
+    dest: "{{ proxy_stack_base_dir }}/docker-compose.yml"
+    mode: "0644"
+  register: proxy_stack_compose
+  when:
+    - _proxy_stack.enabled | bool
+    - not ansible_check_mode or ('dir_exists=1' in proxy_stack_prereqs.stdout_lines)
+
+- name: 校验 sing-box 配置语法
+  ansible.builtin.command:
+    argv:
+      - docker
+      - run
+      - --rm
+      - --entrypoint
+      - sing-box
+      - -v
+      - "{{ proxy_stack_base_dir }}/config.json:/etc/sing-box/config.json:ro"
+      - "{{ _proxy_stack.image }}"
+      - check
+      - -c
+      - /etc/sing-box/config.json
+  changed_when: false
+  when:
+    - _proxy_stack.enabled | bool
+    - not ansible_check_mode
+
+- name: 查询 proxy_stack 当前运行中的服务
+  ansible.builtin.command:
+    argv:
+      - docker
+      - compose
+      - -f
+      - "{{ proxy_stack_base_dir }}/docker-compose.yml"
+      - ps
+      - --status
+      - running
+      - --services
+  register: proxy_stack_ps
+  changed_when: false
+  failed_when: false
+  when:
+    - _proxy_stack.enabled | bool
+    - not ansible_check_mode
+
+- name: 配置变更时重建并启动 proxy_stack 容器
+  ansible.builtin.command:
+    argv:
+      - docker
+      - compose
+      - -f
+      - "{{ proxy_stack_base_dir }}/docker-compose.yml"
+      - up
+      - -d
+      - --force-recreate
+      - --remove-orphans
+  when:
+    - _proxy_stack.enabled | bool
+    - not ansible_check_mode
+    - (proxy_stack_config is changed) or (proxy_stack_compose is changed)
+
+- name: 容器未运行时启动 proxy_stack 服务
+  ansible.builtin.command:
+    argv:
+      - docker
+      - compose
+      - -f
+      - "{{ proxy_stack_base_dir }}/docker-compose.yml"
+      - up
+      - -d
+      - --remove-orphans
+  when:
+    - _proxy_stack.enabled | bool
+    - not ansible_check_mode
+    - not ((proxy_stack_config is changed) or (proxy_stack_compose is changed))
+    - "'sing-box' not in (proxy_stack_ps.stdout_lines | default([]))"
+
+- name: 确认 proxy_stack 容器处于运行状态
+  ansible.builtin.command:
+    argv:
+      - docker
+      - inspect
+      - -f
+      - '{{"{{.State.Running}}"}}'
+      - "{{ _proxy_stack.container_name }}"
+  register: proxy_stack_running
+  retries: 5
+  delay: 2
+  until: (proxy_stack_running.stdout | default('') | trim) == 'true'
+  changed_when: false
+  when:
+    - _proxy_stack.enabled | bool
+    - not ansible_check_mode
+
+- name: 输出首次 --check 模式 proxy_stack 跳过说明
+  ansible.builtin.debug:
+    msg: >-
+      [check-mode] proxy_stack 已完成前置检查（prereqs={{ proxy_stack_prereqs.stdout_lines | default([]) | join(', ') }}），运行时校验与容器操作已安全跳过。
+  when:
+    - _proxy_stack.enabled | bool
+    - ansible_check_mode

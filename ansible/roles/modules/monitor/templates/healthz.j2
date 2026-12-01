@@ -1,0 +1,12 @@
+{%- if _monitor is not defined -%}
+{%- set _ns = namespace(cfg={}) -%}
+{%- if _monitor_defaults is defined and _monitor_defaults is mapping -%}{%- set _ = _ns.cfg.update(_monitor_defaults) -%}{%- endif -%}
+{%- if monitor is defined and monitor is mapping -%}{%- set _ = _ns.cfg.update(monitor) -%}{%- endif -%}
+{%- if hostvars is defined and inventory_hostname is defined and hostvars[inventory_hostname] is defined -%}
+{%- set _hv = hostvars[inventory_hostname] -%}
+{%- if _hv.monitor is defined and _hv.monitor is mapping -%}{%- set _ = _ns.cfg.update(_hv.monitor) -%}{%- endif -%}
+{%- if _hv.module_vars is defined and _hv.module_vars is mapping and _hv.module_vars.monitor is defined and _hv.module_vars.monitor is mapping -%}{%- set _ = _ns.cfg.update(_hv.module_vars.monitor) -%}{%- endif -%}
+{%- endif -%}
+{%- set _monitor = _ns.cfg -%}
+{%- endif -%}
+{"status":"ok","service":{{ _monitor.container_name | tojson }},"metrics_port":{{ _monitor.port | int }},"health_port":{{ _monitor.health_port | int }},"scrape_interval_sec":{{ _monitor.scrape_interval_sec | int }},"check_containers":{{ (_monitor.check_containers | default([], true)) | tojson }}}

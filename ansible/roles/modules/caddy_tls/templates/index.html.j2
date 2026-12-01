@@ -1,0 +1,53 @@
+{%- if _caddy_tls is not defined -%}
+{%- set _ns = namespace(cfg={}) -%}
+{%- if _caddy_tls_defaults is defined and _caddy_tls_defaults is mapping -%}{%- set _ = _ns.cfg.update(_caddy_tls_defaults) -%}{%- endif -%}
+{%- if caddy_tls is defined and caddy_tls is mapping -%}{%- set _ = _ns.cfg.update(caddy_tls) -%}{%- endif -%}
+{%- if hostvars is defined and inventory_hostname is defined and hostvars[inventory_hostname] is defined -%}
+{%- set _hv = hostvars[inventory_hostname] -%}
+{%- if _hv.caddy_tls is defined and _hv.caddy_tls is mapping -%}{%- set _ = _ns.cfg.update(_hv.caddy_tls) -%}{%- endif -%}
+{%- if _hv.module_vars is defined and _hv.module_vars is mapping and _hv.module_vars.caddy_tls is defined and _hv.module_vars.caddy_tls is mapping -%}{%- set _ = _ns.cfg.update(_hv.module_vars.caddy_tls) -%}{%- endif -%}
+{%- endif -%}
+{%- set _caddy_tls = _ns.cfg -%}
+{%- endif -%}
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>{{ _caddy_tls.masquerade_title | default('Welcome', true) | e }}</title>
+  <style>
+    body {
+      font-family: system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+      margin: 0;
+      min-height: 100vh;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      background: #0f172a;
+      color: #e2e8f0;
+    }
+    main {
+      max-width: 36rem;
+      padding: 2rem;
+      border-radius: 0.75rem;
+      background: #1e293b;
+      box-shadow: 0 10px 30px rgba(0, 0, 0, 0.3);
+      text-align: center;
+    }
+    h1 {
+      margin-top: 0;
+      font-size: 1.75rem;
+    }
+    p {
+      margin-bottom: 0;
+      color: #94a3b8;
+    }
+  </style>
+</head>
+<body>
+  <main>
+    <h1>{{ _caddy_tls.masquerade_title | default('Welcome', true) | e }}</h1>
+    <p>Service online.</p>
+  </main>
+</body>
+</html>

@@ -1,0 +1,30 @@
+---
+caddy_tls_base_dir: /opt/vps-forge/caddy_tls
+
+_caddy_tls_defaults:
+  enabled: true
+  domain: "localhost"
+  email: null
+  tls_mode: "acme"
+  mode: "reverse_proxy"
+  upstream: "127.0.0.1:8080"
+  masquerade_root: "/srv/www"
+  masquerade_title: "Welcome"
+  http_port: 80
+  https_port: 443
+  image: "caddy:2-alpine"
+  container_name: "vps-forge-caddy"
+
+caddy_tls:
+  enabled: true
+  domain: "localhost"
+  email: null
+  tls_mode: "acme"
+  mode: "reverse_proxy"
+  upstream: "127.0.0.1:8080"
+  masquerade_root: "/srv/www"
+  masquerade_title: "Welcome"
+  http_port: 80
+  https_port: 443
+  image: "caddy:2-alpine"
+  container_name: "vps-forge-caddy"

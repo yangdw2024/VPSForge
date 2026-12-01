@@ -1,0 +1,162 @@
+---
+- name: 合并 monitor 默认值与节点自定义配置
+  ansible.builtin.set_fact:
+    _monitor: >-
+      {{
+        _monitor_defaults
+        | combine(
+            (monitor | default({}, true))
+            if (monitor is defined and monitor is mapping)
+            else {},
+            recursive=True
+          )
+        | combine(
+            (module_vars.monitor
+             if (module_vars is defined and module_vars is mapping and module_vars.monitor is defined and module_vars.monitor is mapping)
+             else {}),
+            recursive=True
+          )
+      }}
+
+- name: 检测首次 --check 模式下 monitor 前置状态
+  ansible.builtin.shell: |
+    [ -d "{{ monitor_base_dir }}" ] && echo "dir_exists=1" || echo "dir_exists=0"
+    [ -d "{{ monitor_base_dir }}/health" ] && echo "health_dir_exists=1" || echo "health_dir_exists=0"
+    command -v docker >/dev/null 2>&1 && echo "docker_ok=1" || echo "docker_ok=0"
+    docker compose version >/dev/null 2>&1 && echo "compose_ok=1" || echo "compose_ok=0"
+  register: monitor_prereqs
+  changed_when: false
+  check_mode: false
+  when: _monitor.enabled | bool
+
+- name: 确保 monitor 部署与健康检查目录存在
+  ansible.builtin.file:
+    path: "{{ item }}"
+    state: directory
+    mode: "0755"
+  loop:
+    - "{{ monitor_base_dir }}"
+    - "{{ monitor_base_dir }}/health"
+  when: _monitor.enabled | bool
+
+- name: 渲染 monitor /healthz 配置载荷
+  ansible.builtin.template:
+    src: healthz.j2
+    dest: "{{ monitor_base_dir }}/health/healthz"
+    mode: "0644"
+  register: monitor_healthz
+  when:
+    - _monitor.enabled | bool
+    - not ansible_check_mode or ('health_dir_exists=1' in monitor_prereqs.stdout_lines)
+
+- name: 部署 monitor 动态健康检查服务脚本
+  ansible.builtin.copy:
+    src: health_server.py
+    dest: "{{ monitor_base_dir }}/health/server.py"
+    mode: "0644"
+  register: monitor_server
+  when:
+    - _monitor.enabled | bool
+    - not ansible_check_mode or ('health_dir_exists=1' in monitor_prereqs.stdout_lines)
+
+- name: 渲染 monitor docker-compose.yml
+  ansible.builtin.template:
+    src: docker-compose.yml.j2
+    dest: "{{ monitor_base_dir }}/docker-compose.yml"
+    mode: "0644"
+  register: monitor_compose
+  when:
+    - _monitor.enabled | bool
+    - not ansible_check_mode or ('dir_exists=1' in monitor_prereqs.stdout_lines)
+
+- name: 校验 monitor docker-compose.yml 语法
+  ansible.builtin.command:
+    argv:
+      - docker
+      - compose
+      - -f
+      - "{{ monitor_base_dir }}/docker-compose.yml"
+      - config
+      - -q
+  changed_when: false
+  when:
+    - _monitor.enabled | bool
+    - not ansible_check_mode
+
+- name: 查询 monitor 当前运行中的服务
+  ansible.builtin.command:
+    argv:
+      - docker
+      - compose
+      - -f
+      - "{{ monitor_base_dir }}/docker-compose.yml"
+      - ps
+      - --status
+      - running
+      - --services
+  register: monitor_ps
+  changed_when: false
+  failed_when: false
+  when:
+    - _monitor.enabled | bool
+    - not ansible_check_mode
+
+- name: 配置变更时重建并启动 monitor 容器
+  ansible.builtin.command:
+    argv:
+      - docker
+      - compose
+      - -f
+      - "{{ monitor_base_dir }}/docker-compose.yml"
+      - up
+      - -d
+      - --force-recreate
+      - --remove-orphans
+  when:
+    - _monitor.enabled | bool
+    - not ansible_check_mode
+    - (monitor_healthz is changed) or (monitor_server is changed) or (monitor_compose is changed)
+
+- name: 容器未运行时启动 monitor 服务
+  ansible.builtin.command:
+    argv:
+      - docker
+      - compose
+      - -f
+      - "{{ monitor_base_dir }}/docker-compose.yml"
+      - up
+      - -d
+      - --remove-orphans
+  when:
+    - _monitor.enabled | bool
+    - not ansible_check_mode
+    - not ((monitor_healthz is changed) or (monitor_server is changed) or (monitor_compose is changed))
+    - "'node-exporter' not in (monitor_ps.stdout_lines | default([])) or 'health' not in (monitor_ps.stdout_lines | default([]))"
+
+- name: 确认 monitor 容器均处于运行状态
+  ansible.builtin.command:
+    argv:
+      - docker
+      - inspect
+      - -f
+      - '{{"{{.State.Running}}"}}'
+      - "{{ item }}"
+  loop:
+    - "{{ _monitor.container_name }}"
+    - "{{ _monitor.container_name }}-health"
+  register: monitor_running
+  retries: 5
+  delay: 2
+  until: (monitor_running.stdout | default('') | trim) == 'true'
+  changed_when: false
+  when:
+    - _monitor.enabled | bool
+    - not ansible_check_mode
+
+- name: 输出首次 --check 模式 monitor 跳过说明
+  ansible.builtin.debug:
+    msg: >-
+      [check-mode] monitor 已完成前置检查（prereqs={{ monitor_prereqs.stdout_lines | default([]) | join(', ') }}），运行时校验与容器操作已安全跳过。
+  when:
+    - _monitor.enabled | bool
+    - ansible_check_mode

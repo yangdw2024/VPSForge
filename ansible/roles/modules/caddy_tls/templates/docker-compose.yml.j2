@@ -1,0 +1,31 @@
+{%- if _caddy_tls is not defined -%}
+{%- set _ns = namespace(cfg={}) -%}
+{%- if _caddy_tls_defaults is defined and _caddy_tls_defaults is mapping -%}{%- set _ = _ns.cfg.update(_caddy_tls_defaults) -%}{%- endif -%}
+{%- if caddy_tls is defined and caddy_tls is mapping -%}{%- set _ = _ns.cfg.update(caddy_tls) -%}{%- endif -%}
+{%- if hostvars is defined and inventory_hostname is defined and hostvars[inventory_hostname] is defined -%}
+{%- set _hv = hostvars[inventory_hostname] -%}
+{%- if _hv.caddy_tls is defined and _hv.caddy_tls is mapping -%}{%- set _ = _ns.cfg.update(_hv.caddy_tls) -%}{%- endif -%}
+{%- if _hv.module_vars is defined and _hv.module_vars is mapping and _hv.module_vars.caddy_tls is defined and _hv.module_vars.caddy_tls is mapping -%}{%- set _ = _ns.cfg.update(_hv.module_vars.caddy_tls) -%}{%- endif -%}
+{%- endif -%}
+{%- set _caddy_tls = _ns.cfg -%}
+{%- endif -%}
+services:
+  caddy:
+    image: {{ _caddy_tls.image }}
+    container_name: {{ _caddy_tls.container_name }}
+    restart: unless-stopped
+    network_mode: host
+    environment:
+      CADDY_HTTP_PORT: "{{ _caddy_tls.http_port | int }}"
+      CADDY_HTTPS_PORT: "{{ _caddy_tls.https_port | int }}"
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - {{ _caddy_tls.masquerade_root }}:{{ _caddy_tls.masquerade_root }}:ro
+      - ./data:/data
+      - ./config:/config
+    healthcheck:
+      test: ["CMD", "wget", "-q", "--spider", "http://127.0.0.1:2019/metrics"]
+      interval: 15s
+      timeout: 5s
+      retries: 3
+      start_period: 10s

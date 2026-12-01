@@ -1,0 +1,24 @@
+---
+monitor_base_dir: /opt/vps-forge/monitor
+
+_monitor_defaults:
+  enabled: true
+  listen_host: "127.0.0.1"
+  port: 9100
+  health_port: 9101
+  scrape_interval_sec: 15
+  check_containers: []
+  image: "prom/node-exporter:v1.8.2"
+  health_image: "python:3.12-alpine"
+  container_name: "vps-forge-monitor"
+
+monitor:
+  enabled: true
+  listen_host: "127.0.0.1"
+  port: 9100
+  health_port: 9101
+  scrape_interval_sec: 15
+  check_containers: []
+  image: "prom/node-exporter:v1.8.2"
+  health_image: "python:3.12-alpine"
+  container_name: "vps-forge-monitor"

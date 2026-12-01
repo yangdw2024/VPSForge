@@ -1,0 +1,148 @@
+{%- if _proxy_stack is not defined -%}
+{%- set _ns = namespace(cfg={}) -%}
+{%- if _proxy_stack_defaults is defined and _proxy_stack_defaults is mapping -%}{%- set _ = _ns.cfg.update(_proxy_stack_defaults) -%}{%- endif -%}
+{%- if proxy_stack is defined and proxy_stack is mapping -%}{%- set _ = _ns.cfg.update(proxy_stack) -%}{%- endif -%}
+{%- if hostvars is defined and inventory_hostname is defined and hostvars[inventory_hostname] is defined -%}
+{%- set _hv = hostvars[inventory_hostname] -%}
+{%- if _hv.proxy_stack is defined and _hv.proxy_stack is mapping -%}{%- set _ = _ns.cfg.update(_hv.proxy_stack) -%}{%- endif -%}
+{%- if _hv.module_vars is defined and _hv.module_vars is mapping and _hv.module_vars.proxy_stack is defined and _hv.module_vars.proxy_stack is mapping -%}{%- set _ = _ns.cfg.update(_hv.module_vars.proxy_stack) -%}{%- endif -%}
+{%- endif -%}
+{%- set _proxy_stack = _ns.cfg -%}
+{%- endif -%}
+{% set _has_relay = (_proxy_stack.mode == "relay") and (_proxy_stack.relay_target is defined) and (_proxy_stack.relay_target is mapping) %}
+{% set _has_upstream = (_proxy_stack.upstream_proxy is defined) and (_proxy_stack.upstream_proxy is mapping) %}
+{% set _final_outbound = "relay-out" if _has_relay else ("upstream-out" if _has_upstream else "direct") %}
+{
+  "log": {
+    "disabled": false,
+    "level": "info",
+    "timestamp": true
+  },
+  "inbounds": [
+{% if _proxy_stack.protocol == "vless_ws" %}
+    {
+      "type": "vless",
+      "tag": "proxy-in",
+      "listen": {{ (_proxy_stack.listen_host | default("0.0.0.0", true)) | tojson }},
+      "listen_port": {{ _proxy_stack.listen_port | int }},
+      "users": [
+        {
+          "uuid": {{ (_proxy_stack.uuid | default("", true)) | tojson }}
+        }
+      ],
+      "transport": {
+        "type": "ws",
+        "path": {{ (_proxy_stack.ws_path | default("/ws", true)) | tojson }}
+      }
+    }
+{% elif _proxy_stack.protocol == "trojan" %}
+    {
+      "type": "trojan",
+      "tag": "proxy-in",
+      "listen": {{ (_proxy_stack.listen_host | default("0.0.0.0", true)) | tojson }},
+      "listen_port": {{ _proxy_stack.listen_port | int }},
+      "users": [
+        {
+          "name": "default",
+          "password": {{ (_proxy_stack.password | default("", true)) | tojson }}
+        }
+      ]
+    }
+{% else %}
+    {
+      "type": "shadowsocks",
+      "tag": "proxy-in",
+      "listen": {{ (_proxy_stack.listen_host | default("0.0.0.0", true)) | tojson }},
+      "listen_port": {{ _proxy_stack.listen_port | int }},
+      "method": {{ (_proxy_stack.ss_method | default("aes-256-gcm", true)) | tojson }},
+      "password": {{ (_proxy_stack.password | default("", true)) | tojson }}
+    }
+{% endif %}
+{% if _proxy_stack.local_socks_port is defined and _proxy_stack.local_socks_port is not none %}
+    ,
+    {
+      "type": "socks",
+      "tag": "socks-local-in",
+      "listen": "127.0.0.1",
+      "listen_port": {{ _proxy_stack.local_socks_port | int }}
+    }
+{% endif %}
+  ],
+  "outbounds": [
+{% if _has_relay %}
+{% set _rt = _proxy_stack.relay_target %}
+{% set _rt_proto = _rt.protocol | default("vless_ws", true) %}
+{% set _rt_tls = _rt.tls if (_rt.tls is defined and _rt.tls is not none) else (_rt.tls_enabled | default(false, true)) %}
+{% set _rt_sni = _rt.tls_sni if (_rt.tls_sni is defined and _rt.tls_sni is not none and _rt.tls_sni) else (_rt.tls_server_name if (_rt.tls_server_name is defined and _rt.tls_server_name is not none and _rt.tls_server_name) else _rt.host) %}
+{% set _rt_insecure = _rt.tls_insecure | default(false, true) %}
+{% if _rt_proto == "vless_ws" %}
+    {
+      "type": "vless",
+      "tag": "relay-out",
+      "server": {{ _rt.host | tojson }},
+      "server_port": {{ _rt.port | int }},
+      "uuid": {{ (_rt.uuid | default("", true)) | tojson }},
+{% if _rt_tls %}
+      "tls": {
+        "enabled": true,
+        "server_name": {{ _rt_sni | tojson }}{% if _rt_insecure %},
+        "insecure": true{% endif %}
+      },
+{% endif %}
+      "transport": {
+        "type": "ws",
+        "path": {{ (_rt.ws_path | default("/ws", true)) | tojson }}
+      }{% if _has_upstream %},
+      "detour": "upstream-out"{% endif %}
+    },
+{% elif _rt_proto == "trojan" %}
+    {
+      "type": "trojan",
+      "tag": "relay-out",
+      "server": {{ _rt.host | tojson }},
+      "server_port": {{ _rt.port | int }},
+      "password": {{ (_rt.password | default("", true)) | tojson }}{% if _rt_tls %},
+      "tls": {
+        "enabled": true,
+        "server_name": {{ _rt_sni | tojson }}{% if _rt_insecure %},
+        "insecure": true{% endif %}
+      }{% endif %}{% if _has_upstream %},
+      "detour": "upstream-out"{% endif %}
+    },
+{% else %}
+    {
+      "type": "shadowsocks",
+      "tag": "relay-out",
+      "server": {{ _rt.host | tojson }},
+      "server_port": {{ _rt.port | int }},
+      "method": {{ (_rt.ss_method | default("aes-256-gcm", true)) | tojson }},
+      "password": {{ (_rt.password | default("", true)) | tojson }}{% if _has_upstream %},
+      "detour": "upstream-out"{% endif %}
+    },
+{% endif %}
+{% endif %}
+{% if _has_upstream %}
+{% set _up = _proxy_stack.upstream_proxy %}
+    {
+      "type": {{ _up.type | tojson }},
+      "tag": "upstream-out",
+      "server": {{ _up.host | tojson }},
+      "server_port": {{ _up.port | int }}{% if _up.type == "socks" %},
+      "version": "5"{% endif %}{% if _up.username is defined and _up.username is not none and _up.username %},
+      "username": {{ _up.username | tojson }}{% endif %}{% if _up.password is defined and _up.password is not none and _up.password %},
+      "password": {{ _up.password | tojson }}{% endif %}
+    },
+{% endif %}
+    {
+      "type": "direct",
+      "tag": "direct"
+    },
+    {
+      "type": "block",
+      "tag": "block"
+    }
+  ],
+  "route": {
+    "final": {{ _final_outbound | tojson }}
+  }
+}
