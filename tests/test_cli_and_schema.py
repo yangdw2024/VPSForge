@@ -1070,6 +1070,8 @@ def test_remote_deep_check_script_posix_syntax() -> None:
 
 
 def test_remote_deep_check_script_runtime_egress_and_containers(tmp_path: Path) -> None:
+    if os.name == "nt":
+        pytest.skip("POSIX sh stub execution is not supported on native Windows")
     sh_bin = shutil.which("sh")
     if not sh_bin:
         pytest.skip("POSIX sh not available on host")

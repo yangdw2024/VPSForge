@@ -14,7 +14,7 @@
 - name: 检测首次 --check 模式下依赖前置状态
   ansible.builtin.shell: |
     id -u "{{ admin_user }}" >/dev/null 2>&1 && echo "admin_user=1" || echo "admin_user=0"
-    command -v visudo >/dev/null 2>&1 && echo "visudo=1" || echo "visudo=0"
+    command -v visudo >/dev/null 2>&1 && [ -r /etc/sudoers.d ] && echo "visudo=1" || echo "visudo=0"
     command -v ufw >/dev/null 2>&1 && echo "ufw=1" || echo "ufw=0"
     command -v fail2ban-server >/dev/null 2>&1 && echo "fail2ban=1" || echo "fail2ban=0"
     [ -f /etc/ssh/sshd_config ] && echo "sshd_config=1" || echo "sshd_config=0"

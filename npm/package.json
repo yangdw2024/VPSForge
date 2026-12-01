@@ -29,7 +29,7 @@
   "homepage": "https://github.com/yangdw2024/VPSForge#readme",
   "repository": {
     "type": "git",
-    "url": "https://github.com/yangdw2024/VPSForge.git",
+    "url": "git+https://github.com/yangdw2024/VPSForge.git",
     "directory": "npm"
   },
   "bugs": {

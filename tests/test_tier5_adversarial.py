@@ -617,6 +617,8 @@ def test_tier5_gap05_caddyfile_quotes_masquerade_root_safely() -> None:
 def test_tier5_gap06_remote_deep_check_retries_transient_tls_and_bypasses_env_proxy(
     tmp_path: Path,
 ) -> None:
+    if os.name == "nt":
+        pytest.skip("POSIX sh stub execution is not supported on native Windows")
     sh_bin = shutil.which("sh")
     if not sh_bin:
         pytest.skip("POSIX sh not available")

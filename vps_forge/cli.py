@@ -37,6 +37,14 @@ from vps_forge.schema import (
     reject_bool_int_fields,
 )
 
+if sys.platform == "win32":
+    for _stream in (sys.stdout, sys.stderr):
+        if hasattr(_stream, "reconfigure"):
+            try:
+                _stream.reconfigure(encoding="utf-8", errors="replace")
+            except (OSError, ValueError):
+                pass
+
 app = typer.Typer(help="vps-forge: 全自动、防失联、幂等 VPS 编排工具")
 console = Console()
 

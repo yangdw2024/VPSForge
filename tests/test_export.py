@@ -284,7 +284,7 @@ def test_makefile_export_template_target(tmp_path: Path) -> None:
     shutil.copy2(REPO_ROOT / "vps_forge" / "exporter.py", make_proj / "vps_forge" / "exporter.py")
 
     proc = subprocess.run(
-        [make_bin, "export-template", f"PYTHON={sys.executable}"],
+        [make_bin, "export-template", f"PYTHON={Path(sys.executable).as_posix()}"],
         cwd=make_proj,
         capture_output=True,
         text=True,
