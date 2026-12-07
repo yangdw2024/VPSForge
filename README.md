@@ -1,5 +1,7 @@
 # vps-forge
 
+[![DOI](https://zenodo.org/badge/DOI/10.5281/zenodo.24932750.svg)](https://doi.org/10.5281/zenodo.24932750)
+
 Idempotent, rollback-safe VPS provisioning framework (Ansible + Python CLI).
 
 ## Installation
