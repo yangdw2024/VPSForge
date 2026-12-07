@@ -4,6 +4,8 @@
 
 Idempotent, rollback-safe VPS provisioning framework (Ansible + Python CLI).
 
+![VPSForge CLI Demo](docs/media/demo.gif)
+
 ## Installation
 
 - **PyPI**:
