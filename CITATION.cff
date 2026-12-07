@@ -1,0 +1,22 @@
+cff-version: 1.2.0
+message: "If you use this software in your research, please cite it as below."
+type: software
+title: "VPSForge"
+version: "0.1.1"
+date-released: "2026-12-07"
+license: "MIT"
+repository-code: "https://github.com/yangdw2024/VPSForge"
+url: "https://github.com/yangdw2024/VPSForge"
+authors:
+  - family-names: "Yang"
+    given-names: "dw"
+    orcid: "https://orcid.org/0009-0006-6247-4924"
+abstract: "Idempotent, rollback-safe VPS provisioning framework (Ansible + Python CLI) with pluggable Caddy TLS, sing-box proxy stack, and monitoring modules"
+keywords:
+  - "ansible"
+  - "caddy"
+  - "cli"
+  - "devops"
+  - "docker"
+  - "python"
+  - "vps"
