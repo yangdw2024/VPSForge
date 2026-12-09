@@ -47,6 +47,7 @@ if sys.platform == "win32":
 
 from vps_forge import __version__
 
+
 def _version_callback(value: bool) -> None:
     if value:
         typer.echo(f"vps-forge {__version__}")
