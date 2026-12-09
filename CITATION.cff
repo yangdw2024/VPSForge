@@ -2,8 +2,8 @@ cff-version: 1.2.0
 message: "If you use this software in your research, please cite it as below."
 type: software
 title: "VPSForge"
-version: "0.1.1"
-date-released: "2026-12-07"
+version: "0.1.2"
+date-released: "2026-12-08"
 license: "MIT"
 repository-code: "https://github.com/yangdw2024/VPSForge"
 url: "https://github.com/yangdw2024/VPSForge"

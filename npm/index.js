@@ -2,6 +2,7 @@
 
 const { spawnSync } = require("child_process");
 
+const PKG_VERSION = require("./package.json").version;
 const PYPI_PACKAGE = "vps-forge";
 const PYTHON_MODULE = "vps_forge";
 
@@ -41,18 +42,25 @@ function ensureInstalled(python) {
     return true;
   }
 
-  process.stderr.write(
-    `[vps-forge] Python package '${PYPI_PACKAGE}' not found; installing via pip...\n`
-  );
+  if (process.env.VPS_FORGE_NO_AUTO_INSTALL === "1") {
+    process.stderr.write(`[vps-forge] Auto-install disabled via VPS_FORGE_NO_AUTO_INSTALL=1.\n`);
+    return false;
+  }
+  const pinned = `${PYPI_PACKAGE}==${PKG_VERSION}`;
+  process.stderr.write(`[vps-forge] Python package '${pinned}' not found; installing via pip...\n`);
   const install = spawnSync(
     python.cmd,
-    [...python.prefix, "-m", "pip", "install", PYPI_PACKAGE],
+    [...python.prefix, "-m", "pip", "install", pinned],
     { stdio: "inherit" }
   );
   return install.status === 0;
 }
 
 function runVpsForge(args = [], options = {}) {
+  if (args.length === 1 && (args[0] === "--version" || args[0] === "-V")) {
+    process.stdout.write(`vps-forge ${PKG_VERSION}\n`);
+    return 0;
+  }
   const python = findPython();
   if (!python) {
     process.stderr.write(

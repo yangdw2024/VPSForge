@@ -45,7 +45,19 @@ if sys.platform == "win32":
             except (OSError, ValueError):
                 pass
 
+from vps_forge import __version__
+
+def _version_callback(value: bool) -> None:
+    if value:
+        typer.echo(f"vps-forge {__version__}")
+        raise typer.Exit()
+
 app = typer.Typer(help="vps-forge: 全自动、防失联、幂等 VPS 编排工具")
+
+@app.callback()
+def _main_callback(version: Annotated[bool, typer.Option("--version", "-V", callback=_version_callback, is_eager=True, help="Show version and exit.")] = False) -> None:
+    return
+
 console = Console()
 
 _REPO_ROOT = Path(__file__).resolve().parent.parent

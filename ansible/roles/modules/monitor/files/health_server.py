@@ -187,7 +187,7 @@ def create_http_server(
 
     class _HealthHTTPServer(ThreadingHTTPServer):
         address_family = socket.AF_INET6 if is_ipv6 else socket.AF_INET
-        allow_reuse_address = True
+        allow_reuse_address = sys.platform != "win32"
         daemon_threads = True
 
         def server_bind(self) -> None:
@@ -217,9 +217,9 @@ def create_http_server(
 
             try:
                 cfg = load_config(config_path)
-            except Exception as exc:  # noqa: BLE001
+            except Exception:  # noqa: BLE001
                 body = json.dumps(
-                    {"status": "unhealthy", "error": f"config_load_failed: {exc}"},
+                    {"status": "unhealthy", "error": "config_load_failed"},
                     separators=(",", ":"),
                 ).encode("utf-8")
                 self.send_response(503)

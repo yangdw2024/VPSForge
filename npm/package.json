@@ -1,6 +1,6 @@
 {
   "name": "@yangdw2024/vps-forge",
-  "version": "0.1.1",
+  "version": "0.1.2",
   "description": "Idempotent, rollback-safe VPS provisioning CLI wrapper (Ansible + Python)",
   "main": "index.js",
   "types": "index.d.ts",
