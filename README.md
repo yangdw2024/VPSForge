@@ -1,6 +1,7 @@
 # vps-forge
 
 [![DOI](https://zenodo.org/badge/DOI/10.5281/zenodo.24932750.svg)](https://doi.org/10.5281/zenodo.24932750)
+[![Release](https://img.shields.io/github/v/release/yangdw2024/VPSForge?style=flat-square&color=2563eb&label=Release)](https://github.com/yangdw2024/VPSForge/releases) [![CI](https://img.shields.io/github/actions/workflow/status/yangdw2024/VPSForge/ci.yml?branch=main&style=flat-square&logo=githubactions&logoColor=white&label=CI)](https://github.com/yangdw2024/VPSForge/actions/workflows/ci.yml) [![Website](https://img.shields.io/badge/Website-Live_Portal-2563eb?style=flat-square&logo=githubpages&logoColor=white)](https://yangdw2024.github.io/VPSForge/) [![License](https://img.shields.io/github/license/yangdw2024/VPSForge?style=flat-square)](LICENSE) [![Platform](https://img.shields.io/badge/platform-Windows_%7C_macOS_%7C_Linux-475569?style=flat-square)](https://yangdw2024.github.io/VPSForge/)
 
 Idempotent, rollback-safe VPS provisioning framework (Ansible + Python CLI).
 
@@ -214,3 +215,10 @@ make export-template
 1. **WSL2 Control Plane**: Run provisioning and `make` commands inside WSL2 Ubuntu (or Linux/macOS); native Windows `apply` is safely intercepted.
 2. **Anti-Lockout Protection**: SSH hardening uses a `systemd-run` rollback timer (`rollback_timeout_sec`), merged `sshd -t` validation in a `block`/`rescue` flow, and live SSH port detection.
 3. **Zero Local Network Mutations**: `vps-forge` (`apply`, `doctor --deep`, `smoke-test`, and tests) never modifies local host proxy settings, routing tables, or DNS configuration.
+
+---
+
+## Governance & Resources
+
+- **Interactive Website**: [https://yangdw2024.github.io/VPSForge/](https://yangdw2024.github.io/VPSForge/)
+- **Trust & Policies**: [Security Policy](SECURITY.md) · [Contributing](CONTRIBUTING.md) · [Code of Conduct](CODE_OF_CONDUCT.md) · [Changelog](CHANGELOG.md)
